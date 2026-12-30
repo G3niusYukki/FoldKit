@@ -63,6 +63,7 @@ cd FoldKit
    - 首次会出现 Shizuku 授权，选 **始终允许**；
    - 按系统随后出现的主题 / 字体页面提示，再点一次 **应用**。
 4. 回到桌面，界面字体就变了。
+5. **可变字体想调粗细**（苹方 UI SC、Noto Sans SC、思源宋体）：完成首次应用并回到桌面后，在 FoldKit 的对应字体卡片上点 **启用多字重**。FoldKit 会检查 OpenDIYFont 写出的主题元数据，补上这款字体真实的字重列表，并打开手机的主题详情页；在手机上再点一次 **应用**，看到「配置成功」即可。之后打开 **设置 → 显示与亮度 → 字体样式和大小**，拖动右侧的「粗细」滑块。静态字体没有这个按钮或不会生效；字体的 `wdth` 宽度轴目前不由系统界面调节。
 
 > **为什么最后几步要自己点？** 系统字体注入涉及 Shizuku 授权和小米主题管理器的最终确认。FoldKit 故意不代替你点授权、不自动批量修改系统页面——这样更安全，也更容易理解每一步。Mac 上的“看手机画面”会以 2 秒间隔截屏显示，只在面板打开时读取，不写入磁盘。
 
@@ -78,7 +79,7 @@ cd FoldKit
 | --- | --- |
 | 设备总览 | 型号、HyperOS 版本、Android、电量、温度、存储、无线 ADB 地址、Shizuku 是否运行、组件版本。 |
 | 连接与部署 | 4 秒内缓存的实时状态；mDNS 扫描并重连；配对表单；组件安装和 Shizuku 启动；打开 OpenDIYFont / Shizuku。 |
-| 字体工坊 | 5 款 OFL 开源字体 + 1 款可选苹方：本地预览、搜索/筛选、TTF 下载、发送到手机、推送 MTZ 给 HyperTheme。 |
+| 字体工坊 | 5 款 OFL 开源字体 + 1 款可选苹方：本地预览、搜索/筛选、TTF 下载、发送到手机、推送 MTZ 给 HyperTheme；为 OpenDIYFont 导入的可变字体补全字重声明，解锁系统的「粗细」滑块。 |
 | 应用指南 | 四步导入流程、恢复默认字体方法、可变字重说明、许可与边界。 |
 | 玩机地图 | 经调研整理的小米 18 Fold 可折腾项目索引与兼容性/风险标注（FoldNav、HyperPlus、18FoldAspectUnlock、HyperGO、HyperPrivacy、O3 Root 等）。 |
 | 手机实时画面 | 通过 ADB 截屏在页面中显示，仅用于对照自己的操作步骤。 |
@@ -86,6 +87,7 @@ cd FoldKit
 ### 已经做到的部分
 
 - 发送字体：ADB 推送到 `/sdcard/Download/<字体名>.ttf` 并打开 OpenDIYFont。
+- 启用多字重：按字体文件里真实存在的 `wght` 实例修补 OpenDIYFont 的两份主题元数据，再打开主题页重新应用；不替换字体文件、不修改系统 APK、不需要 Root。
 - 卸载/恢复：由 OpenDIYFont 自带功能完成，FoldKit 不自动点击系统确认。
 - `Themetool` 仅在已安装时显示；`HyperTheme` 不在本工具箱内整合（闭源第三方，需另行手动安装）。
 - 对 OFL 开源字体，可额外把 MTZ 推送到手机的 `Download/FoldKit/Themes`，作为 HyperTheme 导入备选。
@@ -94,14 +96,14 @@ cd FoldKit
 
 - Xiaomi 18 Fold / HyperOS 4.0.100.3.XPNCNXM / Android 17，通过无线 ADB 连接成功。
 - Shizuku Next `14.0.48-next` 可启动；OpenDIYFont `1.4.10` 成功导入霞鹜文楷、苹方可变字体并应用到系统。
-- **苹方 UI SC**：文件确有 `wght 100–900`、`wdth 80–120` 两条可变轴（默认 `wght=500`）。但 **HyperOS 4 实测只使用默认 Medium，系统设置提示“当前字体不支持粗细调节”**，不能假设系统字重会随之联动。上游还说明该系统字体由私有格式经系统 API 重建，西文字形不宜单独作为主字体使用。
+- **苹方 UI SC**：文件确有 `wght 100–900`、`wdth 80–120` 两条可变轴（默认 `wght=500`）。OpenDIYFont `1.4.10` 写入的 `fontWeight` 为空，最初系统只使用默认 Medium 并提示“当前字体不支持粗细调节”。FoldKit 补上 `100,200,…,900` 声明并重新应用后，HyperOS 4 的系统设置显示可用的「粗细」滑块，拖动后样张确实由细变粗；实机把系统字重键从默认 `50` 调到 `96`，中间档与最粗档的字形笔画明显不同。上游还说明该系统字体由私有格式经系统 API 重建，西文字形不宜单独作为主字体使用。
 - 字体经由 `OpenDIYFont -> Shizuku -> Theme Manager` 注入；部分小米文件选择器界面在“最近”列表里不显示子目录中的新文件，因此 FoldKit 选择直接放到 `Download` 根目录。
 
 ## 字体与许可
 
 | 字体 | 来源 | 许可 / 注意 |
 | --- | --- | --- |
-| 苹方 UI SC（PingFang UI SC） | [ACT-02/PingFangUI-VF](https://github.com/ACT-02/PingFangUI-VF) | 上游由 Apple 私有 `PingFangUI.ttc` 经系统 API 提取重建；原始文件仅供学习研究、不得商用。**本仓库不附带 TTF/TTC，也不自动下载。**如需启用，请阅读上游说明并在本地自行准备与 `catalog.py` 校验值一致的字体，再重启 FoldKit。 |
+| 苹方 UI SC（PingFang UI SC） | [ACT-02/PingFangUI-VF](https://github.com/ACT-02/PingFangUI-VF) | 上游由 Apple 私有 `PingFangUI.ttc` 经系统 API 提取重建；原始文件仅供学习研究、不得商用。**本仓库不附带 TTF/TTC，也不自动下载。**如需启用，请阅读上游说明并在本地自行准备与 `catalog.py` 校验值一致的字体，再重启 FoldKit。FoldKit 的 `weights.py` 是该字体的字重元数据修补逻辑，不改动原字体文件。 |
 | 霞鹜文楷 | [lxgw/LxgwWenKai](https://github.com/lxgw/LxgwWenKai) | SIL OFL 1.1；保留许可文本。 |
 | Noto Sans SC | [zhangswings/hyperos-font-mtz](https://github.com/zhangswings/hyperos-font-mtz) | SIL OFL 1.1；默认字重 Thin 100。 |
 | Noto Serif SC / 思源宋体 | 同上 | SIL OFL 1.1；默认 ExtraLight 200。 |
@@ -135,6 +137,7 @@ FoldKit/
 │   ├── adb.py                # ADB 封装、mDNS、设备信息与截图
 │   ├── actions.py            # 安装、启动 Shizuku、推送字体等任务
 │   ├── catalog.py            # 6 款字体目录与元数据
+│   ├── weights.py            # 读取 fvar 实例并修补 OpenDIYFont 主题元数据
 │   ├── config.py / jobs.py / server.py
 ├── native/main.swift         # WKWebView 原生壳
 ├── web/                      # 无构建步骤的单页应用
@@ -167,13 +170,14 @@ FoldKit/
 .venv/bin/python -m foldkit.server --open
 ```
 
-当前测试共 15 项：5 款 OFL 字体和 2 个 APK 的 SHA-256、可选苹方 `fvar` 轴校验、ADB 输出解析、截图警告前缀处理、设备选择、配对输入校验、推送字体任务（ADB mock）、本地 HTTP 路由、CSP、路径穿越与 Host 校验。未提供可选苹方时相关 1 项会自动跳过。测试不会操作真实手机。GitHub Actions 会在 Linux 上执行初始化和同一套测试。
+当前测试共 20 项：5 款 OFL 字体和 2 个 APK 的 SHA-256、可变字体 `fvar` 轴与命名实例校验、主题元数据最小化修补与拒绝越界修改、ADB 输出解析、截图警告前缀处理、设备选择、配对输入校验、推送字体与声明字重任务（ADB mock）、本地 HTTP 路由、CSP、路径穿越与 Host 校验。未提供可选苹方时涉及苹方文件的两项测试会自动跳过。测试不会操作真实手机。GitHub Actions 会在 Linux 上执行初始化和同一套测试。
 
 ## 已知限制与安全边界
 
 - **只针对** Xiaomi 18 Fold / HyperOS 4 / Android 17 组合做过实机验证；其他机型可浏览字体但不保证组件或主题管理器兼容。
 - 不捆绑 Root/LSPosed 模块，不处理解锁 BL，不提供 Beta 偷渡包；这些高风险操作见应用内“玩机地图”的说明后再自行判断。
 - OpenDIYFont 与 Shizuku Next 安装包保留 SHA-256 校验；缓存被修改时会拒绝安装/推送。
+- 「启用多字重」只处理 OpenDIYFont 自己创建的主题资源：先核对资源 ID 与 OpenDIYFont 标记，再只改 `fontWeight` 字段；不会碰其它主题。它依赖 HyperOS 4 的主题管理器内部格式，系统更新后可能失效。
 - 字体应用的最后一步必须由你在手机上确认；FoldKit 不记录或上传你的数据。
 - 页面和 API 只绑定 `127.0.0.1`；写接口检查 `Host`，仅接受本机页面请求。
 - 原生壳的 `下载 TTF` 会保存到 `~/Downloads`；文件选择器偶尔不显示刚推入的文件时，等几秒、重新打开选择器，或在选择器右上角搜索完整文件名。

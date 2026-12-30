@@ -19,6 +19,7 @@ from foldkit.adb import AdbClient, AdbError, DeviceManager, _parse_kv, _parse_pa
 from foldkit.catalog import FONTS, font_path, public_fonts, sha256_file
 from foldkit.config import APK_DIR, FONT_DIR, LICENSE_DIR, WEB_DIR
 from foldkit.jobs import JobManager
+from foldkit.weights import WeightMetadataError, opendiy_local_id, patch_metadata, weight_declaration
 
 
 class CatalogAndFilesTests(unittest.TestCase):
@@ -70,6 +71,23 @@ class CatalogAndFilesTests(unittest.TestCase):
             font.close()
         self.assertEqual(axes["wght"], (100, 500, 900))
         self.assertEqual(axes["wdth"], (80, 100, 120))
+        font_entry = next(item for item in FONTS if item["id"] == "pingfang")
+        self.assertEqual(font_entry["weight_values"], list(range(100, 1000, 100)))
+        self.assertEqual(opendiy_local_id(font_path("pingfang")), "7a37a876-29c3-5695-61b7-0fc337560aa7")
+
+    def test_variable_weight_lists_match_each_font_files_named_instances(self) -> None:
+        for entry in FONTS:
+            if not entry.get("weight_values"):
+                continue
+            path = font_path(entry["id"])
+            if not path.is_file():
+                continue
+            font = TTFont(path, lazy=True)
+            try:
+                actual = sorted({int(instance.coordinates["wght"]) for instance in font["fvar"].instances})
+            finally:
+                font.close()
+            self.assertEqual(entry["weight_values"], actual, entry["id"])
 
     def test_declarative_license_and_web_assets_present(self) -> None:
         for name in ("index.html", "style.css", "app.js", "favicon.svg"):
@@ -159,6 +177,46 @@ class AdbParsingTests(unittest.TestCase):
                     manager.pair_and_connect(host, port, code)
 
 
+class WeightMetadataTests(unittest.TestCase):
+    LOCAL_ID = "7a37a876-29c3-5695-61b7-0fc337560aa7"
+
+    def metadata(self) -> dict:
+        return {
+            "localId": self.LOCAL_ID,
+            "descriptions": {"fallback": "Imported by OpenDIYFont 1.4.10"},
+            "fontWeight": None,
+            "hash": "fixed-legal-template",
+            "contentPath": "fixed-content-path",
+        }
+
+    def test_patch_declares_weights_without_touching_any_other_field(self) -> None:
+        original = self.metadata()
+        payload, changed = patch_metadata(json.dumps(original), self.LOCAL_ID, [500, 100, 900, 500])
+        self.assertTrue(changed)
+        parsed = json.loads(payload)
+        self.assertEqual(parsed["fontWeight"], "100,500,900")
+        self.assertEqual(parsed["hash"], original["hash"])
+        self.assertEqual(parsed["contentPath"], original["contentPath"])
+        self.assertEqual(parsed["descriptions"], original["descriptions"])
+        again, changed_again = patch_metadata(payload, self.LOCAL_ID, [100, 500, 900])
+        self.assertFalse(changed_again)
+        self.assertEqual(json.loads(again), parsed)
+
+    def test_patch_refuses_other_resources_and_malformed_values(self) -> None:
+        foreign = self.metadata()
+        foreign["descriptions"]["fallback"] = "Some official theme"
+        wrong_id = self.metadata()
+        wrong_id["localId"] = "00000000-0000-0000-0000-000000000000"
+        bad_weight = self.metadata()
+        bad_weight["fontWeight"] = ["100", "900"]
+        for raw in ("not-json", "[]", json.dumps(foreign), json.dumps(wrong_id), json.dumps(bad_weight)):
+            with self.assertRaises(WeightMetadataError):
+                patch_metadata(raw, self.LOCAL_ID, [100, 900])
+        for weights in ([], [0], [1001]):
+            with self.assertRaises(WeightMetadataError):
+                weight_declaration(weights)
+
+
 class FontJobTests(unittest.TestCase):
     def test_send_font_pushes_to_visible_downloads_root_and_opens_app(self) -> None:
         class FakeAdb:
@@ -209,6 +267,86 @@ class FontJobTests(unittest.TestCase):
         finally:
             toolbox.jobs.shutdown()
 
+    @unittest.skipUnless(font_path("pingfang").is_file(), "optional PingFang font is not supplied")
+    def test_declare_weights_patches_both_metadata_files_and_opens_theme_page(self) -> None:
+        source = font_path("pingfang")
+        local_id = opendiy_local_id(source)
+        pushed: dict[str, bytes] = {}
+
+        class FakeAdb:
+            def __init__(self) -> None:
+                self.theme_command: list[str] = []
+                self.shells: list[str] = []
+
+            def shell(self, serial: str, script: str, *, timeout: float = 30, check: bool = True) -> str:
+                self.shells.append(script)
+                if "wc -c <" in script:
+                    return str(source.stat().st_size)
+                return ""
+
+            def run(self, args: list[str], *, serial: str | None = None, timeout: float = 30, check: bool = False, binary: bool = False) -> SimpleNamespace:
+                if args[0] == "exec-out":
+                    kind = "theme" if "/meta/theme/" in args[2] else "fonts"
+                    data = {
+                        "localId": local_id,
+                        "descriptions": {"fallback": "Imported by OpenDIYFont 1.4.10"},
+                        "fontWeight": None,
+                        "hash": "untouched",
+                        "kind": kind,
+                    }
+                    return SimpleNamespace(returncode=0, stdout=json.dumps(data).encode("utf-8"), stderr=b"")
+                if args[0] == "shell":
+                    self.theme_command = args
+                    return SimpleNamespace(
+                        returncode=0,
+                        stdout="Status: ok\nActivity: com.android.thememanager/.ThemeDetailActivity\n",
+                        stderr="",
+                    )
+                raise AssertionError(args)
+
+            def push(self, serial: str, local: Path, remote: str, *, timeout: float = 300) -> str:
+                pushed[remote] = Path(local).read_bytes()
+                return "1 file pushed"
+
+        class FakeDevices:
+            def require_serial(self) -> str:
+                return "TEST:5555"
+
+        class FakeState:
+            def snapshot(self, force: bool = False) -> dict:
+                return {"opendiy": {"installed": True}}
+
+        fake_adb = FakeAdb()
+        toolbox = Toolbox(adb=fake_adb, devices=FakeDevices(), jobs=JobManager(max_workers=1))  # type: ignore[arg-type]
+        toolbox.state = FakeState()  # type: ignore[assignment]
+        try:
+            job = toolbox.declare_font_weights("pingfang")
+            done = toolbox.jobs.wait(job.id, timeout=30)
+            self.assertIsNotNone(done)
+            assert done is not None
+            self.assertEqual(done.status, "success", done.error)
+            self.assertTrue(done.result["changed"])
+            self.assertEqual(done.result["weights"], list(range(100, 1000, 100)))
+            self.assertEqual(
+                set(pushed),
+                {
+                    f"/storage/emulated/0/Android/data/com.android.thememanager/files/MIUI/theme/.data/meta/theme/{local_id}.mrm",
+                    f"/storage/emulated/0/Android/data/com.android.thememanager/files/MIUI/theme/.data/meta/fonts/{local_id}.mrm",
+                },
+            )
+            for raw in pushed.values():
+                parsed = json.loads(raw)
+                self.assertEqual(parsed["fontWeight"], "100,200,300,400,500,600,700,800,900")
+                self.assertEqual(parsed["hash"], "untouched")
+            self.assertIn("android.intent.action.VIEW", fake_adb.theme_command)
+            self.assertTrue(any(arg.startswith("ViewLocalResource://") and arg.endswith(f"#{local_id}") for arg in fake_adb.theme_command))
+            self.assertTrue(any("com.android.thememanager" in arg for arg in fake_adb.theme_command))
+            self.assertTrue(any("chmod 660" in script for script in fake_adb.shells))
+            with self.assertRaises(AdbError):
+                toolbox.declare_font_weights("lxgw")
+        finally:
+            toolbox.jobs.shutdown()
+
 
 class LocalHttpTests(unittest.TestCase):
     @classmethod
@@ -225,6 +363,9 @@ class LocalHttpTests(unittest.TestCase):
 
             def apps(self) -> list[dict]:
                 return [{"id": "shizuku", "ready": True}]
+
+            def declare_font_weights(self, font_id: str) -> SimpleNamespace:
+                return SimpleNamespace(public=lambda: {"id": "weights-job", "kind": "weights", "font_id": font_id})
 
         class TestHandler(server.Handler):
             toolbox = FakeToolbox()
@@ -287,6 +428,20 @@ class LocalHttpTests(unittest.TestCase):
             self.assertIn("只接受", response.read().decode("utf-8"))
         finally:
             connection.close()
+
+    def test_weights_endpoint_enqueues_declaration_for_requested_font(self) -> None:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/fonts/pingfang/weights",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 202)
+            payload = json.loads(response.read())
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["job"]["font_id"], "pingfang")
+        self.assertEqual(payload["job"]["kind"], "weights")
 
 
 if __name__ == "__main__":

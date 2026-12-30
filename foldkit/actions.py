@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,9 @@ from .config import (
     SHIZUKU_PACKAGE,
 )
 from .jobs import Job, JobManager
+from .weights import WeightMetadataError, opendiy_local_id, patch_metadata, weight_declaration
+
+THEME_DATA_DIR = "/storage/emulated/0/Android/data/com.android.thememanager/files/MIUI/theme/.data"
 
 APPS: dict[str, dict[str, Any]] = {
     "shizuku": {
@@ -260,6 +264,127 @@ class Toolbox:
             }
 
         return self.jobs.start("mtz", f"发送「{font['name']}」MTZ", operation)
+
+    def declare_font_weights(self, font_id: str) -> Job:
+        """Make HyperOS expose a variable font's weights after OpenDIYFont import."""
+        font = FONT_BY_ID.get(font_id)
+        if not font:
+            raise AdbError("没有这款字体。")
+        weights = font.get("weight_values") or []
+        if not weights:
+            raise AdbError("这款字体是静态字体，没有可变字重可以声明。")
+        declaration = weight_declaration(weights)
+
+        def operation(job: Job) -> dict[str, Any]:
+            local = font_path(font_id)
+            if not local.is_file():
+                raise AdbError(f"本地缺少字体文件：{local.name}")
+            expected = font.get("sha256")
+            if expected and sha256_file(local) != expected:
+                raise AdbError(f"{font['name']} 本地文件校验失败，已停止修改。")
+            serial = self.devices.require_serial()
+            snapshot = self.state.snapshot(force=True)
+            if not snapshot.get("opendiy", {}).get("installed"):
+                raise AdbError("手机上还没有 OpenDIYFont。请先在“连接与部署”里点击“一键准备”。")
+            local_id = opendiy_local_id(local)
+            job.log(f"OpenDIYFont 资源 ID：{local_id}")
+            content = f"{THEME_DATA_DIR}/content/fonts/{local_id}.mrc"
+            remote_size = self.adb.shell(
+                serial,
+                f"wc -c < {shlex.quote(content)} 2>/dev/null || true",
+                timeout=15,
+                check=False,
+            ).strip()
+            if remote_size != str(local.stat().st_size):
+                raise AdbError(
+                    f"还没找到手机上的「{font['name']}」字体资源。请先发送字体，在 OpenDIYFont 里导入并应用一次，再点「启用多字重」。"
+                )
+
+            job.update(progress=28, message="检查 OpenDIYFont 的主题元数据")
+            staged: list[tuple[str, str, bytes, bool]] = []
+            for kind in ("theme", "fonts"):
+                remote = f"{THEME_DATA_DIR}/meta/{kind}/{local_id}.mrm"
+                result = self.adb.run(
+                    ["exec-out", "cat", remote],
+                    serial=serial,
+                    timeout=20,
+                    binary=True,
+                )
+                if result.returncode != 0 or not result.stdout:
+                    raise AdbError(
+                        f"手机上的 {kind} 字体元数据尚不存在。请先在 OpenDIYFont 里导入并应用这款字体。"
+                    )
+                try:
+                    payload, changed = patch_metadata(result.stdout, local_id, weights)
+                except WeightMetadataError as exc:
+                    raise AdbError(str(exc)) from exc
+                staged.append((kind, remote, payload, changed))
+
+            changed = [entry for entry in staged if entry[3]]
+            job.update(progress=52, message="写入可变字重声明")
+            if changed:
+                with tempfile.TemporaryDirectory(prefix="foldkit-weights-") as tmp:
+                    for kind, remote, payload, _ in changed:
+                        staged_file = Path(tmp) / f"{kind}.mrm"
+                        staged_file.write_bytes(payload)
+                        self.adb.push(serial, staged_file, remote, timeout=30)
+                        self.adb.shell(serial, f"chmod 660 {shlex.quote(remote)}", timeout=15, check=False)
+                job.log(f"已写入 {len(weights)} 个字重：{declaration}", "success")
+            else:
+                job.log("字重声明已经完整，无需重复写入。")
+
+            job.update(progress=78, message="打开字体详情页")
+            uri = f"ViewLocalResource://view.local.resource#{local_id}"
+            theme_page_opened = False
+            try:
+                completed = self.adb.run(
+                    [
+                        "shell", "am", "start", "-W",
+                        "-a", "android.intent.action.VIEW",
+                        "-d", uri,
+                        "-p", "com.android.thememanager",
+                        "--es", "REQUEST_RESOURCE_CODE", "fonts",
+                        "--ez", "REQUEST_APPLY_EVENT", "true",
+                        "-c", "android.intent.category.DEFAULT",
+                        "-f", "0x10008000",
+                    ],
+                    serial=serial,
+                    timeout=25,
+                )
+                output = ((completed.stdout or "") + "\n" + (completed.stderr or "")).strip()
+                theme_page_opened = (
+                    completed.returncode == 0 and "Status: ok" in output and "Error:" not in output
+                )
+                if theme_page_opened:
+                    activity = next(
+                        (line.split("Activity:", 1)[1].strip() for line in output.splitlines() if line.startswith("Activity:")),
+                        "主题字体详情页",
+                    )
+                    job.log(f"已打开 {activity}。请点底部「应用」，让系统载入新的字重声明。")
+                else:
+                    job.log(f"系统主题页没有打开：{output[:160] or '无返回信息'}", "warn")
+            except AdbError as exc:
+                job.log(f"打开系统主题页失败：{exc}", "warn")
+            if not theme_page_opened:
+                self.adb.launch(serial, APPS["opendiy"]["component"], timeout=25)
+                job.log("已打开 OpenDIYFont。请点这款字体的「应用」，再在主题详情页点「应用」。", "warn")
+            job.log("应用后到 设置 → 显示与亮度 → 字体样式和大小，拖动「粗细」测试。", "success")
+            job.update(progress=100, message="字重声明完成")
+            return {
+                "summary": (
+                    f"「{font['name']}」已声明 {len(weights)} 个字重；在手机主题页点「应用」"
+                    if changed
+                    else f"「{font['name']}」字重已就绪；在手机主题页点「应用」"
+                ),
+                "font_id": font_id,
+                "font_name": font["name"],
+                "local_id": local_id,
+                "weights": weights,
+                "changed": bool(changed),
+                "theme_page_opened": theme_page_opened,
+            }
+
+        return self.jobs.start("weights", f"为「{font['name']}」启用多字重", operation)
 
     # ---------- short operations ----------
     def reconnect(self) -> dict[str, Any]:

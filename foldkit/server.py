@@ -238,6 +238,11 @@ class Handler(BaseHTTPRequestHandler):
                 job = self.toolbox.send_mtz(match.group(1))
                 self._json({"ok": True, "job": job.public()}, 202)
                 return
+            match = re.fullmatch(r"/api/fonts/([a-z0-9-]+)/weights", path)
+            if match:
+                job = self.toolbox.declare_font_weights(match.group(1))
+                self._json({"ok": True, "job": job.public()}, 202)
+                return
             if path == "/api/device/reconnect":
                 self._json({"ok": True, **self.toolbox.reconnect()})
                 return

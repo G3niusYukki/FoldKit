@@ -50,6 +50,7 @@ const ICONS = {
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   dot: '<circle cx="12" cy="12" r="2.5"/>',
+  sliders: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/>',
   terminal: '<path d="m5 7 5 5-5 5"/><path d="M12 17h7"/>',
 };
 
@@ -499,6 +500,9 @@ function fontCard(font) {
         <div class="font-footer">
           <div class="font-actions">
             <button class="btn primary small" type="button" data-send-font="${esc(font.id)}" ${disabled ? "disabled" : ""} title="${!connected ? "请先连接手机" : busy ? "已有任务进行中" : !font.ready ? "本地字体文件缺失" : "推送字体并打开 OpenDIYFont"}">${icon("send", 14)} 发送到手机</button>
+            ${font.weight_values && font.weight_values.length && font.ready
+              ? `<button class="btn ghost small" type="button" data-enable-weights="${esc(font.id)}" ${disabled ? "disabled" : ""} title="在 OpenDIYFont 导入并应用后点击：为可变字体声明字重，再重新应用">${icon("sliders", 14)} 启用多字重</button>`
+              : ""}
             ${font.ready
               ? `<a class="btn ghost small" href="${esc(font.download_url)}" download>${icon("download", 14)} 下载 TTF</a>`
               : `<button class="btn ghost small" type="button" disabled title="可选字体不随仓库分发，请按 README 在本地准备">本地准备后启用</button>`}
@@ -540,7 +544,7 @@ function renderFonts() {
       <div>
         <span class="eyebrow">Font Atelier</span>
         <h1>字体工坊</h1>
-        <p>六款字体，六种气质。点击「发送到手机」后，FoldKit 会把 TTF 放进手机下载目录并打开 OpenDIYFont；剩下的操作只需在手机上点几下。</p>
+        <p>六款字体，六种气质。点击「发送到手机」后，FoldKit 会把 TTF 放进手机下载目录并打开 OpenDIYFont；可变字体导入后还可点「启用多字重」，解锁系统的「粗细」滑块。</p>
       </div>
       <div class="head-actions">
         <button class="btn ghost small" type="button" data-nav="guide">${icon("phone", 15)} 查看应用步骤</button>
@@ -774,6 +778,7 @@ function renderGuide() {
             <h3>在主题详情页点底部蓝色的「应用」</h3>
             <p>这是小米主题管理器的最后一步。点下去后系统会应用字体；返回桌面，你会看到状态栏、设置和大部分应用的字形已经变化。</p>
             <p class="hint">回到 OpenDIYFont 首页时，如果按钮变成「一键恢复系统默认字体」，说明它已经记录到字体处于应用状态。</p>
+            <p class="hint"><strong>可变字体（苹方、Noto Sans SC、思源宋体）：</strong>首次应用后回到 FoldKit，点字体卡片上的「启用多字重」。FoldKit 会补齐 OpenDIYFont 漏掉的字重声明并打开主题详情页，再点一次「应用」。之后在 设置 → 显示与亮度 → 字体样式和大小 里就能拖动「粗细」。静态字体没有这一步。</p>
           </div>
         </div>
       </section>
@@ -796,8 +801,8 @@ function renderGuide() {
 
         <section class="panel help-card warm">
           <h3>${icon("info", 16)} 可变字重，真的会变吗？</h3>
-          <p>苹方这份 TTF 确实带 <strong>wght 100–900</strong> 和 <strong>wdth 80–120</strong> 两个可变轴，字重范围是真的。但 OpenDIYFont 注入的是单个字体文件，没有向系统指定“标题 600、正文 400”的字重映射。</p>
-          <p>结果就是：文件本身是可变字体，系统界面却很可能只使用它的默认实例。苹方默认是 Medium（500），所以看起来会比原来的细字体稍微厚一点。先用着看，喜欢再保留；不要把它理解为“系统所有粗细会自动跟随”。</p>
+          <p>苹方这份 TTF 带 <strong>wght 100–900</strong> 和 <strong>wdth 80–120</strong> 两个可变轴。问题出在 OpenDIYFont 1.4.10：它写入的小米主题元数据把字重写成了空值，所以系统只使用默认 Medium，并提示「当前字体不支持粗细调节」。</p>
+          <p><strong>FoldKit 的「启用多字重」会补上缺失的字重声明。</strong>苹方已在 HyperOS 4.0.100.3 真机验证：重新应用后，系统设置出现可用的「粗细」滑块，样张从细到粗会实际改变。FoldKit 按字体文件里的真实实例写入数值；Noto Sans SC 与思源宋体使用同一机制，但尚未真机验证。系统界面只提供粗细调节，未验证 wdth 宽度轴。</p>
         </section>
 
         <section class="panel help-card">
@@ -1246,6 +1251,12 @@ document.addEventListener("click", (event) => {
   const sendMtz = event.target.closest("[data-send-mtz]");
   if (sendMtz) {
     startJob(`/api/fonts/${encodeURIComponent(sendMtz.dataset.sendMtz)}/send-mtz`);
+    return;
+  }
+
+  const enableWeights = event.target.closest("[data-enable-weights]");
+  if (enableWeights) {
+    startJob(`/api/fonts/${encodeURIComponent(enableWeights.dataset.enableWeights)}/weights`);
     return;
   }
 
