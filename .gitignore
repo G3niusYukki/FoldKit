@@ -1,0 +1,17 @@
+# Local runtime, toolchain and editor files
+.venv/
+runtime/
+__pycache__/
+*.pyc
+.DS_Store
+.pytest_cache/
+
+# Build products
+FoldKit.app/
+build/
+assets/FoldKit.icns
+
+# Locally fetched fonts, MTZ packages and APKs. `./setup.sh` downloads the
+# open-licensed assets from pinned upstream releases. The optional Apple
+# PingFang extraction stays local and is never committed.
+cache/

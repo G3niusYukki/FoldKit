@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#10130f">
+  <title>FoldKit · 小米 18 Fold 体验工坊</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <div id="app">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="FoldKit 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="32" height="32" fill="none">
+            <rect x="6" y="7" width="17" height="34" rx="6" fill="#111510"/>
+            <rect x="25" y="7" width="17" height="34" rx="6" fill="#111510" fill-opacity=".55"/>
+            <path d="M22.5 13v22" stroke="#f6f2e9" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="14.5" cy="31" r="2.2" fill="#ff7659"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>FoldKit</strong>
+          <small>小米 18 Fold 体验工坊</small>
+        </span>
+      </a>
+
+      <nav class="nav" aria-label="主导航">
+        <span class="nav-label">工作台</span>
+        <a class="nav-item" href="#overview" data-page="overview">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>总览</span>
+        </a>
+        <a class="nav-item" href="#fonts" data-page="fonts">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+          <span>字体工坊</span>
+          <span class="nav-count" id="nav-font-count">6</span>
+        </a>
+        <a class="nav-item" href="#device" data-page="device">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18.5h4"/></svg>
+          <span>连接与部署</span>
+        </a>
+        <span class="nav-label nav-label-second">手册</span>
+        <a class="nav-item" href="#guide" data-page="guide">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h6a4 4 0 0 1 4 4V21a3 3 0 0 0-3-3H2z"/><path d="M22 4.5h-6a4 4 0 0 0-4 4V21a3 3 0 0 1 3-3h7z"/></svg>
+          <span>应用指南</span>
+        </a>
+        <a class="nav-item" href="#explore" data-page="explore">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+          <span>玩机地图</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="privacy-card">
+          <span class="privacy-icon">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          </span>
+          <div>
+            <strong>只在这台 Mac 上运行</strong>
+            <small>服务只监听 127.0.0.1，不上传任何数据。</small>
+          </div>
+        </div>
+        <div class="sidebar-meta">
+          <span id="sidebar-device">正在寻找手机…</span>
+          <span class="sidebar-meta-actions">
+            <span>v1.0.0</span>
+            <button class="quit-button" type="button" data-action="quit" title="停止本地服务">退出</button>
+          </span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-location">
+          <span class="location-dot"></span>
+          <span id="page-label">总览</span>
+        </div>
+        <div class="topbar-right">
+          <button class="status-pill" id="top-status" type="button" data-nav="device">
+            <span class="status-dot"></span>
+            <span id="top-status-text">等待连接</span>
+          </button>
+          <span class="clock" id="clock"></span>
+          <button class="icon-button" id="refresh-btn" type="button" aria-label="刷新状态" title="刷新状态">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.8-4L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.8 4L21 15"/><path d="M21 20v-5h-5"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="view" class="view" aria-live="polite">
+        <div class="loading-state">
+          <div class="spinner large"></div>
+          <p>正在打开你的 FoldKit 工坊…</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="task-root"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="assertive"></div>
+  <noscript>FoldKit 需要启用 JavaScript 才能运行。</noscript>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
